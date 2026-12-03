@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SideChat Studio — Document Viewer &amp; AI Side Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #EEF2F7;
+      --surface: #FFFFFF;
+      --bar: #F8FAFC;
+      --surface-2: #F1F5F9;
+      --ink: #0F172A;
+      --muted: #5B6B82;
+      --border: #D7E0EC;
+      --accent: #2563EB;
+      --accent-soft: #DBEAFE;
+    }
+    html.dark {
+      --bg: #0B1120;
+      --surface: #0F172A;
+      --bar: #162033;
+      --surface-2: #1E293B;
+      --ink: #F1F5F9;
+      --muted: #94A3B8;
+      --border: #2A3851;
+      --accent-soft: rgba(37, 99, 235, 0.2);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+      font-size: 13.5px;
+    }
+    .hidden { display: none !important; }
+
+    .main-stage {
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      transition: margin-left 0.2s ease, margin-right 0.2s ease;
+    }
+
+    .viewer-bar {
+      min-height: 52px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      position: relative;
+      z-index: 2;
+    }
+    .bar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .brand-badge {
+      font-weight: 700;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+      margin-right: 2px;
+    }
+    .brand-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #FFF;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .doc-select {
+      width: 175px;
+      max-width: 175px;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      border: 1px solid var(--border);
+      background: var(--bar);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--surface-2); border-color: #94A3B8; }
+    .btn:disabled { opacity: 0.45; cursor: default; }
+    .btn.primary { background: var(--accent); border-color: transparent; color: #FFF; }
+    .btn.primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--accent); }
+    .btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .btn.danger:hover:not(:disabled) { border-color: #ef4444; color: #ef4444; }
+
+    .page-jump {
+      width: 50px;
+      padding: 4px 6px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--bar);
+      color: var(--ink);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      text-align: center;
+    }
+    .mono-lbl {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .workspace-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+    }
+
+    .inspector-panel {
+      width: 300px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .insp-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 10px 10px 8px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bar);
+    }
+    .insp-tab {
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .insp-tab.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+    }
+    .insp-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .insp-input {
+      width: 100%;
+      padding: 7px 9px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bar);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 12.5px;
+    }
+    .insp-input:focus { outline: 2px solid rgba(37,99,235,0.28); border-color: var(--accent); }
+
+    .outline-card, .hit-card, .tbl-card {
+      border: 1px solid var(--border);
+      background: var(--bar);
+      border-radius: 9px;
+      padding: 8px 9px;
+    }
+    .outline-card, .hit-card {
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+      font-family: inherit;
+      color: var(--ink);
+      transition: border-color 0.12s;
+    }
+    .outline-card:hover, .hit-card:hover { border-color: var(--accent); }
+    .outline-card.active { border-color: var(--accent); background: var(--accent-soft); }
+    .outline-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; }
+    .outline-sub { margin-top: 3px; font-size: 11px; color: var(--muted); line-height: 1.35; }
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .tbl-card { display: flex; flex-direction: column; gap: 7px; }
+    .tbl-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tbl-scroll { overflow-x: auto; max-height: 210px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+    .tbl-scroll table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .tbl-scroll th, .tbl-scroll td { border: 1px solid var(--border); padding: 4px 6px; text-align: left; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+    .tbl-scroll th { background: var(--surface-2); font-weight: 600; position: sticky; top: 0; }
+    .tbl-actions { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+
+    .viewer-canvas {
+      flex: 1;
+      overflow: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      position: relative;
+    }
+    .viewer-canvas.drag-over::after {
+      content: "Drop PDF, DOCX, CSV, or Markdown to open";
+      position: fixed;
+      inset: 72px 24px 24px;
+      border: 2px dashed var(--accent);
+      background: rgba(37, 99, 235, 0.10);
+      border-radius: 16px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--ink);
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .studio-toast {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      padding: 8px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 10px 26px rgba(15,23,42,0.16);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .studio-toast.err { border-color: #ef4444; color: #ef4444; }
+
+    .cite-banner {
+      width: 100%;
+      max-width: 860px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: 12.5px;
+      line-height: 1.48;
+    }
+    .cite-banner strong { display: block; color: var(--accent); margin-bottom: 3px; }
+
+    .pdf-sheet {
+      max-width: 100%;
+      overflow: auto;
+      background: #FFF;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 12px 34px rgba(15, 23, 42, 0.12);
+      padding: 6px;
+    }
+    .pdf-sheet img {
+      display: block;
+      height: auto;
+      max-width: 100%;
+      border-radius: 6px;
+    }
+
+    .text-sheet {
+      width: 100%;
+      max-width: 820px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 26px 28px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+      white-space: pre-wrap;
+      line-height: 1.65;
+      font-size: 13.5px;
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+    }
+
+    .empty-viewer {
+      margin: auto;
+      max-width: 520px;
+      text-align: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 36px 28px;
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+    }
+    .empty-viewer h1 {
+      margin: 0 0 10px;
+      font-size: 21px;
+      letter-spacing: -0.02em;
+    }
+    .empty-viewer p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      line-height: 1.55;
+      font-size: 13.5px;
+    }
+    .empty-actions {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .modal-bg {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: var(--drawer-left, 0px);
+      right: var(--drawer-right, 0px);
+      background: rgba(15, 23, 42, 0.54);
+      display: grid;
+      place-items: center;
+      z-index: 50;
+      padding: 16px;
+      transition: left 0.2s ease, right 0.2s ease;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 560px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .cfg-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 10px 0;
+    }
+    .cfg-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .cfg-field input, .cfg-field select {
+      padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--bar); color: var(--ink); font-family: inherit; font-size: 12.5px;
+    }
+    pre.snippet {
+      background: #0F172A;
+      color: #E2E8F0;
+      padding: 12px;
+      border-radius: 9px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11.5px;
+      overflow-x: auto;
+      margin: 10px 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    @media (max-width: 960px) {
+      .main-stage { margin-left: 0 !important; margin-right: 0 !important; }
+      .inspector-panel { position: absolute; left: 0; top: 0; bottom: 0; z-index: 6; box-shadow: 8px 0 24px rgba(0,0,0,0.2); }
+    }
+  </style>
+  <script>
+    if (localStorage.getItem("sidechat_theme") === "dark") {
+      document.documentElement.classList.add("dark");
+    }
+  </script>
+</head>
+<body>
+  <div id="mainStage" class="main-stage">
+    <header class="viewer-bar">
+      <div class="bar-group">
+        <span class="brand-badge"><span class="brand-dot">S</span> SideChat Studio</span>
+        <select id="docSelect" class="doc-select" aria-label="Select uploaded document"></select>
+        <button id="btnDelDoc" class="btn danger hidden" type="button" title="Delete selected document">Delete</button>
+        <button id="btnMainUpload" class="btn primary" type="button">+ Upload PDF</button>
+      </div>
+
+      <div id="pageControls" class="bar-group hidden">
+        <button id="btnPrev" class="btn" type="button" title="Previous page">←</button>
+        <input id="inpPage" class="page-jump" type="number" min="1" value="1" aria-label="Current page" />
+        <span id="lblTotalPages" class="mono-lbl">/ 1</span>
+        <button id="btnNext" class="btn" type="button" title="Next page">→</button>
+        <button id="btnZoomOut" class="btn" type="button" title="Zoom out">-</button>
+        <span id="lblZoom" class="mono-lbl">100%</span>
+        <button id="btnZoomIn" class="btn" type="button" title="Zoom in">+</button>
+        <button id="btnViewMode" class="btn" type="button">Text View</button>
+      </div>
+
+      <div class="bar-group">
+        <button id="btnToggleInspector" class="btn" type="button">Outline &amp; Tables</button>
+        <button id="btnStudioTheme" class="btn" type="button" title="Toggle Light/Dark theme">Theme</button>
+        <button id="btnShowEmbed" class="btn" type="button">Embed Code</button>
+        <button id="btnToggleSide" class="btn" type="button">SideChat</button>
+      </div>
+    </header>
+
+    <div class="workspace-body">
+      <aside id="inspectorPanel" class="inspector-panel hidden" aria-label="Document Outline and Tables">
+        <div class="insp-tabs">
+          <button id="tabOutline" class="insp-tab active" type="button">Outline &amp; Search</button>
+          <button id="tabTables" class="insp-tab" type="button">Tables</button>
+        </div>
+
+        <div id="paneOutline" class="insp-body">
+          <input id="inpDocSearch" class="insp-input" type="search" placeholder="Search inside this document..." />
+          <div id="searchResultsWrap" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:11.5px;color:var(--muted);">Search Matches</strong>
+              <button id="btnClearSearch" class="btn" type="button" style="padding:2px 6px;font-size:11px;">Clear</button>
+            </div>
+            <div id="searchHitsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+          <strong style="font-size:11.5px;color:var(--muted);">Pages &amp; Sections</strong>
+          <div id="outlineList" style="display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+
+        <div id="paneTables" class="insp-body hidden">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="inpTableFilter" class="insp-input" type="search" placeholder="Filter extracted tables..." />
+            <a id="btnZipTables" class="btn primary hidden" href="#" style="text-decoration:none;">ZIP</a>
+          </div>
+          <div id="tablesList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </aside>
+
+      <main id="viewerCanvas" class="viewer-canvas">
+        <div id="studioToast" class="studio-toast hidden"></div>
+
+        <div id="emptyViewer" class="empty-viewer">
+          <h1>Drop a PDF here to view &amp; ask questions</h1>
+          <p>
+            Inspect pages, browse auto-extracted data tables, search sections, and ask <strong>SideChat</strong> docked on the side. Click any citation in the chat to jump straight to that page.
+          </p>
+          <div class="empty-actions">
+            <button id="btnEmptyUpload" class="btn primary" type="button">Choose PDF or Document</button>
+            <button id="btnLoadSample" class="btn" type="button">Load Sample 24-Page PDF</button>
+          </div>
+        </div>
+
+        <div id="citeBanner" class="cite-banner hidden">
+          <div>
+            <strong id="citeBannerTitle">Cited Excerpt</strong>
+            <span id="citeBannerText"></span>
+          </div>
+          <button id="btnCloseCite" class="btn" type="button">×</button>
+        </div>
+
+        <div id="pdfSheet" class="pdf-sheet hidden">
+          <img id="pdfImg" alt="PDF Page" />
+        </div>
+
+        <pre id="textSheet" class="text-sheet hidden"></pre>
+      </main>
+    </div>
+  </div>
+
+  <!-- Interactive Embed Code Configurator Modal -->
+  <div id="embedModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-label="Embed widget code">
+    <div class="modal-box">
+      <div class="modal-head">
+        <strong>Embed SideChat on Any Website</strong>
+        <button id="btnCloseEmbed" class="btn" type="button">×</button>
+      </div>
+      <div style="font-size:12.5px;color:var(--muted);">
+        Customize your drawer widget below and paste this single tag before <code>&lt;/body&gt;</code> on any HTML, React, or Next.js page:
+      </div>
+      <div class="cfg-grid">
+        <label class="cfg-field">
+          Side Dock
+          <select id="cfgSide">
+            <option value="right">Right</option>
+            <option value="left">Left</option>
+          </select>
+        </label>
+        <label class="cfg-field">
+          Theme
+          <select id="cfgTheme">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <label class="cfg-field">
+          Widget Title
+          <input id="cfgTitle" type="text" value="SideChat Studio" />
+        </label>
+        <label class="cfg-field">
+          Accent Color
+          <input id="cfgAccent" type="color" value="#2563EB" style="height:32px;padding:2px;" />
+        </label>
+        <label class="cfg-field">
+          Open on Page Load
+          <select id="cfgOpen">
+            <option value="false">No (Launcher Pill)</option>
+            <option value="true">Yes (Open Drawer)</option>
+          </select>
+        </label>
+      </div>
+      <pre id="embedCodePre" class="snippet"></pre>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="btnCopyEmbed" class="btn primary" type="button">Copy Snippet</button>
+      </div>
+    </div>
+  </div>
+
+  <input id="mainFileInput" type="file" multiple accept=".pdf,.docx,.csv,.txt,.md,.markdown" class="hidden" />
+
+  <script src="/widget.js" data-side="right" data-title="SideChat" data-open="true"></script>
+  <script>
+    const esc = (s) =>
+      String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+    const viewer = {
+      docs: [],
+      docId: null,
+      page: 1,
+      totalPages: 1,
+      zoom: 100,
+      textMode: false,
+      hasImage: true,
+      inspectorOpen: false,
+      inspectorTab: "outline",
+      outline: [],
+      tables: [],
+      lastInspectedDocId: null,
+      searchTimer: null,
+      toastTimer: null,
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    const showToast = (msg, isErr = false) => {
+      const t = el("studioToast");
+      clearTimeout(viewer.toastTimer);
+      t.textContent = msg;
+      t.className = `studio-toast ${isErr ? "err" : ""}`;
+      viewer.toastTimer = setTimeout(() => t.classList.add("hidden"), 3500);
+    };
+
+    const applyStudioTheme = (theme, broadcast = false) => {
+      const dark = theme === "dark";
+      document.documentElement.classList.toggle("dark", dark);
+      el("btnStudioTheme").textContent = dark ? "Light" : "Dark";
+      localStorage.setItem("sidechat_theme", dark ? "dark" : "light");
+      if (broadcast) window.dispatchEvent(new CustomEvent("sidechat:theme-changed", { detail: { theme: dark ? "dark" : "light" } }));
+    };
+
+    const syncMainMargin = ({ open, side, wide }) => {
+      const stage = el("mainStage");
+      const rootStyle = document.documentElement.style;
+      if (!open) {
+        stage.style.marginLeft = "0";
+        stage.style.marginRight = "0";
+        rootStyle.setProperty("--drawer-left", "0px");
+        rootStyle.setProperty("--drawer-right", "0px");
+        return;
+      }
+      const gap = wide ? "572px" : "428px";
+      if (side === "left") {
+        stage.style.marginLeft = gap;
+        stage.style.marginRight = "0";
+        rootStyle.setProperty("--drawer-left", gap);
+        rootStyle.setProperty("--drawer-right", "0px");
+      } else {
+        stage.style.marginRight = gap;
+        stage.style.marginLeft = "0";
+        rootStyle.setProperty("--drawer-right", gap);
+        rootStyle.setProperty("--drawer-left", "0px");
+      }
+    };
+
+    const renderOutline = () => {
+      const box = el("outlineList");
+      if (!viewer.outline.length) {
+        box.innerHTML = `<div class="mono-lbl">No pages to outline.</div>`;
+        return;
+      }
+      box.innerHTML = viewer.outline
+        .map(
+          (o) => `
+            <button class="outline-card ${o.page_number === viewer.page ? "active" : ""}" type="button" data-jump-page="${o.page_number}">
+              <div class="outline-top">
+                <span>${esc(o.section_label)}</span>
+                <span class="badge">${o.word_count}w${o.table_count ? ` · ${o.table_count} tbl` : ""}</span>
+              </div>
+              <div class="outline-sub">${esc(o.preview || "")}</div>
+            </button>
+          `
+        )
+        .join("");
+    };
+
+    const renderTables = () => {
+      const list = el("tablesList");
+      const zipBtn = el("btnZipTables");
+      const q = (el("inpTableFilter").value || "").trim().toLowerCase();
+      if (!viewer.docId || !viewer.tables.length) {
+        zipBtn.classList.add("hidden");
+        list.innerHTML = `<div class="mono-lbl">No structured tables detected in this document.</div>`;
+        return;
+      }
+      zipBtn.href = `/api/documents/${viewer.docId}/tables/export-zip`;
+      zipBtn.classList.remove("hidden");
+
+      const filtered = viewer.tables.filter((t) => {
+        if (!q) return true;
+        const hay = [t.section_label, ...(t.columns || []), ...(t.rows || []).flat()].join(" ").toLowerCase();
+        return hay.includes(q);
+      });
+
+      if (!filtered.length) {
+        list.innerHTML = `<div class="mono-lbl">No tables match "${esc(q)}".</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered
+        .map((t) => {
+          const cols = t.columns || [];
+          const rows = (t.rows || []).slice(0, 10);
+          const extra = Math.max(0, (t.rows || []).length - rows.length);
+          const stats = t.summary || {};
+          return `
+            <div class="tbl-card">
+              <div class="tbl-head">
+                <button class="btn" type="button" data-jump-page="${t.page_number}" style="padding:2px 7px;font-size:11px;">
+                  ${esc(t.section_label)} (p.${t.page_number})
+                </button>
+                <span class="badge">${stats.rows ?? (t.rows || []).length}r × ${stats.columns ?? cols.length}c</span>
+              </div>
+              <div class="tbl-scroll">
+                <table>
+                  <thead><tr>${cols.map((c) => `<th title="${esc(c)}">${esc(c)}</th>`).join("")}</tr></thead>
+                  <tbody>
+                    ${rows.map((r) => `<tr>${r.map((cell) => `<td title="${esc(cell)}">${esc(cell)}</td>`).join("")}</tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+              <div class="tbl-actions">
+                <span class="mono-lbl">${extra ? `+${extra} more rows` : "Full preview"}</span>
+                <div style="display:flex;gap:5px;">
+                  <a class="btn" href="/api/documents/${esc(viewer.docId)}/tables/${esc(t.table_id)}/export?format=csv" style="text-decoration:none;padding:3px 7px;font-size:11px;">CSV</a>
+                  <a class="btn" href="/api/documents/${esc(viewer.docId)}/tables/${esc(t.table_id)}/export?format=json" style="text-decoration:none;padding:3px 7px;font-size:11px;">JSON</a>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    };
+
+    const loadInspectorData = async (force = false) => {
+      if (!viewer.docId) {
+        viewer.outline = [];
+        viewer.tables = [];
+        viewer.lastInspectedDocId = null;
+        renderOutline();
+        renderTables();
+        return;
+      }
+      if (!force && viewer.lastInspectedDocId === viewer.docId) {
+        renderOutline();
+        return;
+      }
+      viewer.lastInspectedDocId = viewer.docId;
+      try {
+        const [outRes, tblRes] = await Promise.all([
+          fetch(`/api/documents/${viewer.docId}/outline`),
+          fetch(`/api/documents/${viewer.docId}/tables`),
+        ]);
+        if (outRes.ok) {
+          const oData = await outRes.json();
+          viewer.outline = oData.outline || [];
+        }
+        if (tblRes.ok) {
+          const tData = await tblRes.json();
+          viewer.tables = tData.tables || [];
+        }
+      } catch (_) {}
+      renderOutline();
+      renderTables();
+    };
+
+    const runInDocSearch = async (query) => {
+      const q = (query || "").trim();
+      const wrap = el("searchResultsWrap");
+      const list = el("searchHitsList");
+      if (!q || !viewer.docId) {
+        wrap.classList.add("hidden");
+        list.innerHTML = "";
+        return;
+      }
+      try {
+        const res = await fetch(`/api/documents/${viewer.docId}/search?q=${encodeURIComponent(q)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        wrap.classList.remove("hidden");
+        const hits = data.hits || [];
+        if (!hits.length) {
+          list.innerHTML = `<div class="mono-lbl">No matches for "${esc(q)}".</div>`;
+          return;
+        }
+        list.innerHTML = hits
+          .map(
+            (h) => `
+              <button class="hit-card" type="button" data-jump-page="${h.page_number}" data-hit-excerpt="${esc(h.excerpt)}">
+                <div class="outline-top">
+                  <span>${esc(h.section_label)}</span>
+                  <span class="badge">${h.match_count} hit${h.match_count > 1 ? "s" : ""}</span>
+                </div>
+                <div class="outline-sub">${esc(h.excerpt)}</div>
+              </button>
+            `
+          )
+          .join("");
+      } catch (_) {}
+    };
+
+    const syncDocSelect = (preferDocId = null) => {
+      const sel = el("docSelect");
+      if (!viewer.docs.length) {
+        sel.innerHTML = `<option value="">No documents loaded</option>`;
+        viewer.docId = null;
+        renderCurrentDoc();
+        return;
+      }
+      sel.innerHTML = viewer.docs
+        .map((d) => {
+          const shortName = d.filename.length > 22 ? d.filename.slice(0, 19) + "..." : d.filename;
+          return `<option value="${esc(d.doc_id)}" title="${esc(d.filename)}">${esc(shortName)} (${d.total_pages}p)</option>`;
+        })
+        .join("");
+
+      if (preferDocId && viewer.docs.some((d) => d.doc_id === preferDocId)) {
+        viewer.docId = preferDocId;
+      } else if (!viewer.docId || !viewer.docs.some((d) => d.doc_id === viewer.docId)) {
+        viewer.docId = viewer.docs[0].doc_id;
+        viewer.page = 1;
+      }
+      sel.value = viewer.docId;
+      renderCurrentDoc();
+    };
+
+    const renderCurrentDoc = async () => {
+      const hasDoc = Boolean(viewer.docId);
+      el("emptyViewer").classList.toggle("hidden", hasDoc);
+      el("pageControls").classList.toggle("hidden", !hasDoc);
+      el("btnDelDoc").classList.toggle("hidden", !hasDoc);
+      if (!hasDoc) {
+        el("pdfSheet").classList.add("hidden");
+        el("textSheet").classList.add("hidden");
+        el("citeBanner").classList.add("hidden");
+        loadInspectorData(true);
+        return;
+      }
+
+      const res = await fetch(`/api/documents/${viewer.docId}/pages/${viewer.page}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      viewer.totalPages = data.total_pages || 1;
+      viewer.hasImage = Boolean(data.has_image);
+
+      el("inpPage").value = String(data.page_number);
+      el("inpPage").max = String(viewer.totalPages);
+      el("lblTotalPages").textContent = `/ ${viewer.totalPages}`;
+      el("btnPrev").disabled = data.page_number <= 1;
+      el("btnNext").disabled = data.page_number >= viewer.totalPages;
+      el("lblZoom").textContent = `${viewer.zoom}%`;
+      el("btnViewMode").classList.toggle("hidden", !viewer.hasImage);
+      el("btnViewMode").textContent = viewer.textMode ? "Page View" : "Text View";
+
+      if (viewer.hasImage && !viewer.textMode && data.image_path) {
+        const img = el("pdfImg");
+        img.src = `${data.image_path}?dpi=160`;
+        img.style.width = `${Math.round(780 * (viewer.zoom / 100))}px`;
+        img.style.maxWidth = viewer.zoom <= 100 ? "100%" : "none";
+        el("pdfSheet").classList.remove("hidden");
+        el("textSheet").classList.add("hidden");
+      } else {
+        el("pdfSheet").classList.add("hidden");
+        el("textSheet").classList.remove("hidden");
+        el("textSheet").textContent = data.text || "(No extractable text on this page)";
+      }
+
+      if (viewer.inspectorOpen) loadInspectorData(false);
+    };
+
+    const uploadToMain = async (files) => {
+      let latestId = null;
+      for (const file of Array.from(files || [])) {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/documents/upload", { method: "POST", body: form });
+        if (res.ok) {
+          const data = await res.json();
+          latestId = data.document.doc_id;
+          showToast(`Loaded ${data.document.filename}`);
+        } else {
+          const err = await res.json().catch(() => ({}));
+          showToast(err.detail || `Upload failed (${res.status})`, true);
+        }
+      }
+      if (latestId) {
+        viewer.page = 1;
+        viewer.lastInspectedDocId = null;
+        await window.SideChatWidget?.refreshDocs();
+        syncDocSelect(latestId);
+      }
+    };
+
+    const updateEmbedPreview = () => {
+      const side = el("cfgSide").value;
+      const theme = el("cfgTheme").value;
+      const title = esc(el("cfgTitle").value.trim() || "SideChat Studio");
+      const accent = el("cfgAccent").value;
+      const open = el("cfgOpen").value;
+      el("embedCodePre").textContent =
+        `<script src="${window.location.origin}/widget.js" data-side="${side}" data-theme="${theme}" data-title="${title}" data-accent="${accent}" data-open="${open}"><\/script>`;
+    };
+
+    // Listen to SideChat widget events for two-way sync
+    window.addEventListener("sidechat:drawer-toggled", (e) => syncMainMargin(e.detail));
+    window.addEventListener("sidechat:theme-changed", (e) => {
+      if (e.detail?.theme) applyStudioTheme(e.detail.theme, false);
+    });
+    window.addEventListener("sidechat:documents-changed", (e) => {
+      viewer.docs = e.detail.documents || [];
+      syncDocSelect(e.detail.latest?.doc_id || null);
+    });
+    window.addEventListener("sidechat:open-source", (e) => {
+      e.preventDefault();
+      const { docId, page, snippet } = e.detail;
+      viewer.docId = docId;
+      viewer.page = page || 1;
+      viewer.textMode = false;
+      el("docSelect").value = docId;
+      if (snippet) {
+        el("citeBannerTitle").textContent = `Cited Excerpt — Page ${viewer.page}`;
+        el("citeBannerText").textContent = snippet.slice(0, 320) + (snippet.length > 320 ? "..." : "");
+        el("citeBanner").classList.remove("hidden");
+      }
+      renderCurrentDoc();
+    });
+
+    // Main Viewer Controls
+    el("docSelect").addEventListener("change", (e) => {
+      viewer.docId = e.target.value || null;
+      viewer.page = 1;
+      viewer.lastInspectedDocId = null;
+      el("citeBanner").classList.add("hidden");
+      el("searchResultsWrap").classList.add("hidden");
+      el("inpDocSearch").value = "";
+      renderCurrentDoc();
+    });
+
+    el("btnDelDoc").addEventListener("click", async () => {
+      if (!viewer.docId) return;
+      const res = await fetch(`/api/documents/${viewer.docId}`, { method: "DELETE" });
+      if (res.ok) {
+        viewer.docId = null;
+        viewer.lastInspectedDocId = null;
+        await window.SideChatWidget?.refreshDocs();
+        showToast("Document removed");
+      }
+    });
+
+    el("btnPrev").addEventListener("click", () => {
+      if (viewer.page > 1) { viewer.page -= 1; renderCurrentDoc(); }
+    });
+    el("btnNext").addEventListener("click", () => {
+      if (viewer.page < viewer.totalPages) { viewer.page += 1; renderCurrentDoc(); }
+    });
+    el("inpPage").addEventListener("change", (e) => {
+      viewer.page = Math.max(1, Math.min(viewer.totalPages, Number(e.target.value) || 1));
+      renderCurrentDoc();
+    });
+    el("btnZoomIn").addEventListener("click", () => {
+      viewer.zoom = Math.min(180, viewer.zoom + 15);
+      renderCurrentDoc();
+    });
+    el("btnZoomOut").addEventListener("click", () => {
+      viewer.zoom = Math.max(60, viewer.zoom - 15);
+      renderCurrentDoc();
+    });
+    el("btnViewMode").addEventListener("click", () => {
+      viewer.textMode = !viewer.textMode;
+      renderCurrentDoc();
+    });
+    el("btnCloseCite").addEventListener("click", () => el("citeBanner").classList.add("hidden"));
+
+    el("btnToggleInspector").addEventListener("click", () => {
+      viewer.inspectorOpen = !viewer.inspectorOpen;
+      el("inspectorPanel").classList.toggle("hidden", !viewer.inspectorOpen);
+      el("btnToggleInspector").classList.toggle("active", viewer.inspectorOpen);
+      if (viewer.inspectorOpen) loadInspectorData(false);
+    });
+
+    const switchInspectorTab = (tab) => {
+      viewer.inspectorTab = tab;
+      el("tabOutline").classList.toggle("active", tab === "outline");
+      el("tabTables").classList.toggle("active", tab === "tables");
+      el("paneOutline").classList.toggle("hidden", tab !== "outline");
+      el("paneTables").classList.toggle("hidden", tab !== "tables");
+    };
+    el("tabOutline").addEventListener("click", () => switchInspectorTab("outline"));
+    el("tabTables").addEventListener("click", () => switchInspectorTab("tables"));
+
+    el("inpDocSearch").addEventListener("input", (e) => {
+      clearTimeout(viewer.searchTimer);
+      viewer.searchTimer = setTimeout(() => runInDocSearch(e.target.value), 240);
+    });
+    el("inpDocSearch").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { clearTimeout(viewer.searchTimer); runInDocSearch(e.target.value); }
+    });
+    el("btnClearSearch").addEventListener("click", () => {
+      el("inpDocSearch").value = "";
+      el("searchResultsWrap").classList.add("hidden");
+    });
+    el("inpTableFilter").addEventListener("input", () => renderTables());
+
+    el("inspectorPanel").addEventListener("click", (e) => {
+      const jump = e.target.closest("[data-jump-page]");
+      if (!jump) return;
+      viewer.page = Number(jump.dataset.jumpPage) || 1;
+      const excerpt = jump.dataset.hitExcerpt;
+      if (excerpt) {
+        el("citeBannerTitle").textContent = `Search Match — Page ${viewer.page}`;
+        el("citeBannerText").textContent = excerpt;
+        el("citeBanner").classList.remove("hidden");
+      }
+      renderCurrentDoc();
+    });
+
+    el("btnStudioTheme").addEventListener("click", () => {
+      const next = document.documentElement.classList.contains("dark") ? "light" : "dark";
+      applyStudioTheme(next, true);
+    });
+
+    el("btnMainUpload").addEventListener("click", () => el("mainFileInput").click());
+    el("btnEmptyUpload").addEventListener("click", () => el("mainFileInput").click());
+    el("mainFileInput").addEventListener("change", (e) => {
+      uploadToMain(e.target.files);
+      e.target.value = "";
+    });
+
+    el("btnLoadSample").addEventListener("click", async () => {
+      el("btnLoadSample").textContent = "Loading...";
+      const res = await fetch("/api/documents/load-sample", { method: "POST" });
+      el("btnLoadSample").textContent = "Load Sample 24-Page PDF";
+      if (res.ok) {
+        const data = await res.json();
+        viewer.page = 1;
+        viewer.lastInspectedDocId = null;
+        await window.SideChatWidget?.refreshDocs();
+        syncDocSelect(data.document.doc_id);
+      }
+    });
+
+    el("btnToggleSide").addEventListener("click", () => window.SideChatWidget?.toggle());
+    el("btnShowEmbed").addEventListener("click", () => {
+      el("cfgTheme").value = document.documentElement.classList.contains("dark") ? "dark" : "light";
+      updateEmbedPreview();
+      el("embedModal").classList.remove("hidden");
+    });
+    ["cfgSide", "cfgTheme", "cfgTitle", "cfgAccent", "cfgOpen"].forEach((id) => {
+      el(id).addEventListener("input", updateEmbedPreview);
+      el(id).addEventListener("change", updateEmbedPreview);
+    });
+    el("btnCloseEmbed").addEventListener("click", () => el("embedModal").classList.add("hidden"));
+    el("btnCopyEmbed").addEventListener("click", () => {
+      navigator.clipboard?.writeText(el("embedCodePre").textContent);
+      el("btnCopyEmbed").textContent = "Copied!";
+      setTimeout(() => (el("btnCopyEmbed").textContent = "Copy Snippet"), 1600);
+    });
+
+    const canvas = el("viewerCanvas");
+    canvas.addEventListener("dragover", (e) => { e.preventDefault(); canvas.classList.add("drag-over"); });
+    canvas.addEventListener("dragleave", () => canvas.classList.remove("drag-over"));
+    canvas.addEventListener("drop", (e) => {
+      e.preventDefault();
+      canvas.classList.remove("drag-over");
+      if (e.dataTransfer?.files?.length) uploadToMain(e.dataTransfer.files);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !el("embedModal").classList.contains("hidden")) {
+        el("embedModal").classList.add("hidden");
+        return;
+      }
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (e.key === "ArrowLeft" && viewer.page > 1) { viewer.page -= 1; renderCurrentDoc(); }
+      if (e.key === "ArrowRight" && viewer.page < viewer.totalPages) { viewer.page += 1; renderCurrentDoc(); }
+    });
+
+    applyStudioTheme(localStorage.getItem("sidechat_theme") === "dark" ? "dark" : "light", false);
+    syncMainMargin({ open: true, side: "right", wide: false });
+    fetch("/api/documents")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.documents) && d.documents.length && !viewer.docs.length) {
+          viewer.docs = d.documents;
+          syncDocSelect();
+        }
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

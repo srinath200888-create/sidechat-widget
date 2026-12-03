@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SideChat Widget — External Site Embed Example</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 780px;
+      margin: 64px auto;
+      padding: 0 24px;
+      color: #0f172a;
+      line-height: 1.65;
+    }
+    code {
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+  </style>
+</head>
+<body>
+  <h1>External Documentation Portal</h1>
+  <p>
+    This standalone page demonstrates dropping <strong>SideChat</strong> onto any third-party HTML, React, Vite, or Next.js site with a single <code>&lt;script&gt;</code> tag and zero CSS collisions (Shadow DOM isolated).
+  </p>
+
+  <!-- Point data-api-base to your SideChat server URL -->
+  <script
+    src="http://127.0.0.1:8000/widget.js"
+    data-api-base="http://127.0.0.1:8000"
+    data-side="right"
+    data-theme="light"
+    data-title="Docs AI"
+    data-accent="#2563EB"
+    data-open="false"
+  ></script>
+</body>
+</html>

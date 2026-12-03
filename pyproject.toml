@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sidechat-widget"
+version = "1.0.0"
+description = "SideChat Studio: Center PDF & Document Viewer paired with an embeddable Shadow-DOM AI SideChat widget."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Srinath.dev" }]
+keywords = ["pdf", "rag", "chatbot", "shadow-dom", "fastapi", "lm-studio", "openrouter", "document-viewer"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "python-multipart>=0.0.6",
+    "pymupdf>=1.24.0",
+    "python-docx>=1.1.0",
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "openai>=1.50.0",
+    "python-dotenv>=1.0.0",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0", "fpdf2>=2.8.0"]
+
+[project.urls]
+Homepage = "https://github.com/srinath200888-create/sidechat-widget"
+Repository = "https://github.com/srinath200888-create/sidechat-widget"
+Issues = "https://github.com/srinath200888-create/sidechat-widget/issues"
+
+[project.scripts]
+sidechat = "sidechat.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
