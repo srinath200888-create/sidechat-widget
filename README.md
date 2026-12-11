@@ -8,7 +8,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" /></a>
 </p>
 
-**SideChat Studio** pairs a centered, interactive **PDF & Document Viewer** with an embeddable, Shadow-DOM isolated **SideChat AI drawer**. Upload PDFs, DOCX, CSV, or Markdown files, inspect structured tables and page outlines, ask grounded questions via **Online APIs** (OpenRouter, Gemini, Groq, OpenAI) or **Local models** (LM Studio, Ollama), or run completely **Offline** with hybrid BM25 + TF-IDF retrieval — then click any `[Source N]` citation to jump straight to the exact PDF page.
+**SideChat Studio** pairs a centered, interactive **PDF & Document Viewer** with an embeddable, Shadow-DOM isolated **SideChat AI drawer**. Built for both instant local use and multi-worker central servers: dual **SQLite WAL + FTS5** and **PostgreSQL + GIN** database persistence, multi-tier RAM caching, per-visitor chat isolation, admin protection, rate limiting, and an **Instant Data** local engine alongside **OpenRouter, Gemini, Groq, LM Studio, and Ollama**.
 
 ![SideChat Studio Preview](docs/preview.png)
 
@@ -23,11 +23,13 @@
 - **Interactive Embed Configurator**: Customize dock side, light/dark theme, launcher title, accent color, and auto-open state and copy a drop-in `<script>` tag.
 
 ### Embeddable SideChat Drawer (`widget/widget.js`)
-- **Zero-Bleed Shadow DOM**: Drops onto any external HTML, React, Vite, or Next.js site in one `<script>` line with full CORS support and isolated styling.
+- **100+ Page Books, Columns & Large Tables**: `_extract_column_ordered_text` preserves reading order on 1-, 2-, and 3-column PDFs, extracts native PDF outlines (`doc.get_toc()`), indexes up to 1,000 rows per table in 22-row header-preserving slices, recovers borderless tables, and applies Windows WinRT OCR (`SIDECHAT_MAX_OCR_PAGES=300`) or Tesseract fallback on scanned pages.
+- **Embeddable Shadow-DOM Drawer (`widget/widget.js`)**: Drops onto any external HTML, React, Vite, or Next.js site in one `<script>` line with zero CSS bleed, plus a **`Full Book`** overview quick chip and **`Instant Data`** local answering toggle.
 - **Dual Connection Profiles + Offline Mode**:
   - **Online API**: Built-in presets for **OpenRouter** (`openrouter/free`, `nvidia/nemotron-3.5-lightning:free`, `google/gemma-4-26b-a4b-it:free`, `google/gemma-4-31b-it:free`), **Google Gemini**, **Groq Cloud**, **OpenAI**, and any OpenAI-compatible endpoint.
   - **Local LLM**: **LM Studio** (with `lms` CLI detection, start/load controls, downloaded model discovery, and LM Studio 0.4+ API token support) and **Ollama**.
-  - **Offline Search**: Keyword + TF-IDF passage and table search with clickable citations and zero external model calls.
+  - **Instant Data Mode**: Zero-latency local data-based reply engine with sentence scoring, filtered table rows, numeric summaries (`sum`, `avg`, `min`, `max`), clickable citations, and a one-click `Instant Data` chat toggle.
+  - **Central Server & High-Concurrency Ready**: Dual **SQLite WAL + FTS5** and **PostgreSQL (`psycopg_pool` + GIN `tsvector` + DB blob failover)** persistence, bounded LRU/TTL caches (pre-fitted retrievers, answers, outlines, and rendered PDF PNGs), GZip compression, `X-SideChat-Client` per-visitor thread isolation, optional `SIDECHAT_ADMIN_KEY` admin protection, and token-bucket rate limiting (`429 Retry-After`).
 - **Production Chat UX**: Multi-session SQLite thread history (create, switch, inline rename, delete, export `.md`), collapsible `<think>` reasoning blocks, **Tables 1st** retrieval mode, quick prompt chips, and per-turn **Copy** / **Retry** actions.
 
 ---
@@ -47,25 +49,29 @@ flowchart LR
 
 ## Quick Start
 
-### 1. Local Python Setup
+### 1. One-Command Setup (Any Laptop)
 
+Run a single command on a fresh machine to clone the repo, set up `.venv`, install dependencies, and start **SideChat Studio**:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/srinath200888-create/sidechat-widget/main/setup.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/srinath200888-create/sidechat-widget/main/setup.sh | bash
+```
+
+**Or run directly via Git:**
 ```bash
 git clone https://github.com/srinath200888-create/sidechat-widget.git
 cd sidechat-widget
 pip install -e .
-```
-
-Start **SideChat Studio**:
-
-```bash
-# Via CLI entrypoint (or double-click start.bat on Windows)
-sidechat --host 127.0.0.1 --port 8000
-
-# Or run directly from source
 python run.py
 ```
 
-Open `http://127.0.0.1:8000` in your browser and click **Load Sample 24-Page PDF** (or drag and drop your own files) to try it immediately.
+Open `http://127.0.0.1:8000` in your browser and click **Load Sample 24-Page PDF** (or drag and drop your own files) to try it immediately. Further details live in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/SideChat_Studio_Deployment_Guide.pdf`](docs/SideChat_Studio_Deployment_Guide.pdf).
 
 ### 2. Docker & Docker Compose
 
@@ -118,8 +124,15 @@ Paste this tag before `</body>` on any HTML, React, Vite, or Next.js page (see [
 | `SIDECHAT_MODEL` | `gemini-2.5-flash` | Default chat model slug |
 | `SIDECHAT_HOST` | `127.0.0.1` | Bind host (`0.0.0.0` in Docker) |
 | `SIDECHAT_PORT` | `8000` | HTTP port |
-| `SIDECHAT_MAX_UPLOAD_MB` | `50` | Maximum uploaded file size in MB |
+| `SIDECHAT_WORKERS` | `1` | Worker processes (`4` in Docker) |
+| `SIDECHAT_DATABASE_URL` | `""` | Optional PostgreSQL URL (`postgresql://...`) — uses tuned SQLite WAL + FTS5 when empty |
+| `SIDECHAT_ADMIN_KEY` | `""` | Optional admin secret enabling Central Mode (locks settings & shared KB writes while keeping visitor chat/history isolated per `X-SideChat-Client`) |
+| `SIDECHAT_ALLOW_PUBLIC_UPLOADS` | `false` | Allow visitors to upload private client-scoped documents in Central Mode |
+| `SIDECHAT_RATE_LIMIT_RPM` | `120` | Chat requests/minute per visitor (`0` disables) |
+| `SIDECHAT_UPLOAD_RATE_LIMIT_RPM` | `30` | Upload requests/minute per visitor |
+| `SIDECHAT_MAX_UPLOAD_MB` | `250` | Maximum uploaded file size in MB |
 | `SIDECHAT_CORS_ORIGINS` | `*` | Allowed CORS origins (`*` or comma-separated origins) |
+| `SIDECHAT_MAX_OCR_PAGES` | `300` | Maximum sparse/image PDF pages processed with OCR |
 
 ---
 
@@ -128,16 +141,22 @@ Paste this tag before `</body>` on any HTML, React, Vite, or Next.js page (see [
 ```text
 sidechat-widget/
 ├── .github/workflows/ci.yml   # GitHub Actions pytest CI (Python 3.11 & 3.12)
-├── docs/preview.png           # Studio screenshot
+├── docs/
+│   ├── DEPLOYMENT.md          # Complete deployment, central-server & operations manual
+│   ├── SideChat_Studio_Deployment_Guide.pdf
+│   └── preview.png            # Studio screenshot
 ├── examples/embed-demo.html   # Standalone third-party site embed example
 ├── sample_docs/               # 24-page synthetic operations PDF for instant demo
+├── setup.ps1                  # One-command Windows laptop installer & launcher
+├── setup.sh                   # One-command macOS/Linux laptop installer & launcher
 ├── src/sidechat/
-│   ├── app.py                 # FastAPI app, REST endpoints & SSE chat stream
-│   ├── cli.py                 # Console CLI entrypoint (`sidechat`)
-│   ├── llm.py                 # Provider presets, OpenAI SDK client, LM Studio CLI & <think> parser
+│   ├── app.py                 # FastAPI app, REST endpoints, central admin/isolation & SSE RAG
+│   ├── cache.py               # Bounded LRU/TTL memory caches & per-client rate limiter
+│   ├── cli.py                 # Console CLI entrypoint (`sidechat --workers`)
+│   ├── llm.py                 # Provider presets, OpenAI SDK client, LM Studio CLI & Instant Data engine
 │   ├── models.py              # Dataclasses & settings serialization
 │   ├── pdf_rag.py             # PyMuPDF/DOCX/CSV parser, table extraction & HybridRetriever
-│   └── store.py               # SQLite store with forward schema migration
+│   └── store.py               # Dual SQLite (WAL + FTS5) & PostgreSQL (pool + GIN) persistence
 ├── tests/test_sidechat.py     # Automated API, RAG, migration, export & upload-limit tests
 ├── widget/
 │   ├── index.html             # SideChat Studio center PDF workspace

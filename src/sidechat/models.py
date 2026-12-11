@@ -68,6 +68,7 @@ class DocumentIndex:
     page_labels: dict[int, str] = field(default_factory=dict)
     chunks: list[TextChunk] = field(default_factory=list)
     tables: list[ExtractedTable] = field(default_factory=list)
+    toc: list[dict[str, Any]] = field(default_factory=list)
     starter_questions: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -82,6 +83,7 @@ class DocumentIndex:
             "page_labels": {str(k): v for k, v in self.page_labels.items()},
             "chunks": [c.to_dict() for c in self.chunks],
             "tables": [t.to_dict() for t in self.tables],
+            "toc": self.toc,
             "starter_questions": self.starter_questions,
         }
 
@@ -104,6 +106,7 @@ class DocumentIndex:
                 ExtractedTable(**{k: v for k, v in t.items() if hasattr(ExtractedTable, k)})
                 for t in payload.get("tables", [])
             ],
+            toc=list(payload.get("toc", [])),
             starter_questions=list(payload.get("starter_questions", [])),
         )
 
@@ -121,6 +124,7 @@ class DocumentMeta:
     index_path: str
     table_count: int = 0
     starter_questions: list[str] = field(default_factory=list)
+    owner_id: str = "public"
     created_at: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -148,6 +152,7 @@ class RetrievedContext:
     query: str
     citations: list[ChatCitation]
     tables: list[tuple[str, str, ExtractedTable]] = field(default_factory=list)
+    book_outline: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -155,6 +160,7 @@ class SessionSummary:
     id: str
     title: str
     doc_ids: list[str] = field(default_factory=list)
+    client_id: str = "default"
     updated_at: str = ""
     message_count: int = 0
 

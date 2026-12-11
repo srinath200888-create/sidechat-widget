@@ -478,7 +478,7 @@
         <div id="paneTables" class="insp-body hidden">
           <div style="display:flex;gap:6px;align-items:center;">
             <input id="inpTableFilter" class="insp-input" type="search" placeholder="Filter extracted tables..." />
-            <a id="btnZipTables" class="btn primary hidden" href="#" style="text-decoration:none;">ZIP</a>
+            <button id="btnZipTables" class="btn primary hidden" type="button">ZIP</button>
           </div>
           <div id="tablesList" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
@@ -565,7 +565,7 @@
 
   <input id="mainFileInput" type="file" multiple accept=".pdf,.docx,.csv,.txt,.md,.markdown" class="hidden" />
 
-  <script src="/widget.js" data-side="right" data-title="SideChat" data-open="true"></script>
+  <script src="/widget.js" data-side="right" data-title="SideChat" data-open="true" data-instant-data="true"></script>
   <script>
     const esc = (s) =>
       String(s ?? "")
@@ -590,9 +590,57 @@
       lastInspectedDocId: null,
       searchTimer: null,
       toastTimer: null,
+      centralMode: false,
+      isAdmin: true,
+      allowPublicUploads: false,
+      imgObjUrl: null,
+      pageAbortCtrl: null,
+      outlineLimit: 40,
+      tableLimit: 15,
     };
 
     const el = (id) => document.getElementById(id);
+
+    const studioHeaders = (extra = {}) => {
+      const cid = localStorage.getItem("sidechat_client_id") || "default";
+      const adm = sessionStorage.getItem("sidechat_admin_key") || "";
+      return {
+        "X-SideChat-Client": cid,
+        ...(adm ? { "X-Admin-Key": adm } : {}),
+        ...extra,
+      };
+    };
+
+    const studioFetch = (url, opts = {}) =>
+      fetch(url, { ...opts, headers: studioHeaders(opts.headers || {}) });
+
+    const studioDownload = async (url, fallbackName) => {
+      try {
+        const res = await studioFetch(url);
+        if (!res.ok) throw new Error(`Download failed (${res.status})`);
+        const blob = await res.blob();
+        const objUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = objUrl;
+        a.download = fallbackName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(objUrl);
+      } catch (err) {
+        showToast(err.message || "Download failed", true);
+      }
+    };
+
+    const syncAdminPermissions = () => {
+      const canUpload = !viewer.centralMode || viewer.isAdmin || viewer.allowPublicUploads;
+      el("btnMainUpload").classList.toggle("hidden", !canUpload);
+      el("btnEmptyUpload").classList.toggle("hidden", !canUpload);
+      el("btnLoadSample").classList.toggle("hidden", viewer.centralMode && !viewer.isAdmin);
+      const activeDoc = viewer.docs.find((d) => d.doc_id === viewer.docId);
+      const canDelete = Boolean(activeDoc) && (!viewer.centralMode || viewer.isAdmin || activeDoc.owner_id !== "public");
+      el("btnDelDoc").classList.toggle("hidden", !canDelete);
+    };
 
     const showToast = (msg, isErr = false) => {
       const t = el("studioToast");
@@ -640,7 +688,9 @@
         box.innerHTML = `<div class="mono-lbl">No pages to outline.</div>`;
         return;
       }
-      box.innerHTML = viewer.outline
+      const slice = viewer.outline.slice(0, viewer.outlineLimit);
+      const more = Math.max(0, viewer.outline.length - slice.length);
+      box.innerHTML = slice
         .map(
           (o) => `
             <button class="outline-card ${o.page_number === viewer.page ? "active" : ""}" type="button" data-jump-page="${o.page_number}">
@@ -652,7 +702,7 @@
             </button>
           `
         )
-        .join("");
+        .join("") + (more ? `<button id="btnMoreOutline" class="btn" type="button" style="width:100%;">Show ${Math.min(60, more)} more (${more} left)</button>` : "");
     };
 
     const renderTables = () => {
@@ -664,7 +714,8 @@
         list.innerHTML = `<div class="mono-lbl">No structured tables detected in this document.</div>`;
         return;
       }
-      zipBtn.href = `/api/documents/${viewer.docId}/tables/export-zip`;
+      zipBtn.dataset.downloadUrl = `/api/documents/${viewer.docId}/tables/export-zip`;
+      zipBtn.dataset.downloadName = `tables-${viewer.docId}.zip`;
       zipBtn.classList.remove("hidden");
 
       const filtered = viewer.tables.filter((t) => {
@@ -678,7 +729,9 @@
         return;
       }
 
-      list.innerHTML = filtered
+      const shown = q ? filtered : filtered.slice(0, viewer.tableLimit);
+      const moreTbl = Math.max(0, filtered.length - shown.length);
+      list.innerHTML = shown
         .map((t) => {
           const cols = t.columns || [];
           const rows = (t.rows || []).slice(0, 10);
@@ -703,14 +756,14 @@
               <div class="tbl-actions">
                 <span class="mono-lbl">${extra ? `+${extra} more rows` : "Full preview"}</span>
                 <div style="display:flex;gap:5px;">
-                  <a class="btn" href="/api/documents/${esc(viewer.docId)}/tables/${esc(t.table_id)}/export?format=csv" style="text-decoration:none;padding:3px 7px;font-size:11px;">CSV</a>
-                  <a class="btn" href="/api/documents/${esc(viewer.docId)}/tables/${esc(t.table_id)}/export?format=json" style="text-decoration:none;padding:3px 7px;font-size:11px;">JSON</a>
+                  <button class="btn" type="button" data-download-url="/api/documents/${esc(viewer.docId)}/tables/${esc(t.table_id)}/export?format=csv" data-download-name="${esc(t.table_id)}.csv" style="padding:3px 7px;font-size:11px;">CSV</button>
+                  <button class="btn" type="button" data-download-url="/api/documents/${esc(viewer.docId)}/tables/${esc(t.table_id)}/export?format=json" data-download-name="${esc(t.table_id)}.json" style="padding:3px 7px;font-size:11px;">JSON</button>
                 </div>
               </div>
             </div>
           `;
         })
-        .join("");
+        .join("") + (moreTbl ? `<button id="btnMoreTables" class="btn" type="button" style="width:100%;">Show ${Math.min(20, moreTbl)} more tables (${moreTbl} left)</button>` : "");
     };
 
     const loadInspectorData = async (force = false) => {
@@ -729,8 +782,8 @@
       viewer.lastInspectedDocId = viewer.docId;
       try {
         const [outRes, tblRes] = await Promise.all([
-          fetch(`/api/documents/${viewer.docId}/outline`),
-          fetch(`/api/documents/${viewer.docId}/tables`),
+          studioFetch(`/api/documents/${viewer.docId}/outline`),
+          studioFetch(`/api/documents/${viewer.docId}/tables`),
         ]);
         if (outRes.ok) {
           const oData = await outRes.json();
@@ -755,7 +808,7 @@
         return;
       }
       try {
-        const res = await fetch(`/api/documents/${viewer.docId}/search?q=${encodeURIComponent(q)}`);
+        const res = await studioFetch(`/api/documents/${viewer.docId}/search?q=${encodeURIComponent(q)}`);
         if (!res.ok) return;
         const data = await res.json();
         wrap.classList.remove("hidden");
@@ -809,7 +862,7 @@
       const hasDoc = Boolean(viewer.docId);
       el("emptyViewer").classList.toggle("hidden", hasDoc);
       el("pageControls").classList.toggle("hidden", !hasDoc);
-      el("btnDelDoc").classList.toggle("hidden", !hasDoc);
+      syncAdminPermissions();
       if (!hasDoc) {
         el("pdfSheet").classList.add("hidden");
         el("textSheet").classList.add("hidden");
@@ -818,7 +871,17 @@
         return;
       }
 
-      const res = await fetch(`/api/documents/${viewer.docId}/pages/${viewer.page}`);
+      if (viewer.pageAbortCtrl) viewer.pageAbortCtrl.abort();
+      viewer.pageAbortCtrl = new AbortController();
+      let res;
+      try {
+        res = await studioFetch(`/api/documents/${viewer.docId}/pages/${viewer.page}`, {
+          signal: viewer.pageAbortCtrl.signal,
+        });
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        throw err;
+      }
       if (!res.ok) return;
       const data = await res.json();
       viewer.totalPages = data.total_pages || 1;
@@ -835,7 +898,17 @@
 
       if (viewer.hasImage && !viewer.textMode && data.image_path) {
         const img = el("pdfImg");
-        img.src = `${data.image_path}?dpi=160`;
+        const activeDoc = viewer.docs.find((d) => d.doc_id === viewer.docId);
+        if (viewer.imgObjUrl) { URL.revokeObjectURL(viewer.imgObjUrl); viewer.imgObjUrl = null; }
+        if (activeDoc && activeDoc.owner_id && activeDoc.owner_id !== "public") {
+          const imgRes = await studioFetch(`${data.image_path}?dpi=160`);
+          if (imgRes.ok) {
+            viewer.imgObjUrl = URL.createObjectURL(await imgRes.blob());
+            img.src = viewer.imgObjUrl;
+          }
+        } else {
+          img.src = `${data.image_path}?dpi=160`;
+        }
         img.style.width = `${Math.round(780 * (viewer.zoom / 100))}px`;
         img.style.maxWidth = viewer.zoom <= 100 ? "100%" : "none";
         el("pdfSheet").classList.remove("hidden");
@@ -852,9 +925,10 @@
     const uploadToMain = async (files) => {
       let latestId = null;
       for (const file of Array.from(files || [])) {
+        showToast(`Uploading & indexing ${file.name}...`);
         const form = new FormData();
         form.append("file", file);
-        const res = await fetch("/api/documents/upload", { method: "POST", body: form });
+        const res = await studioFetch("/api/documents/upload", { method: "POST", body: form });
         if (res.ok) {
           const data = await res.json();
           latestId = data.document.doc_id;
@@ -884,12 +958,24 @@
 
     // Listen to SideChat widget events for two-way sync
     window.addEventListener("sidechat:drawer-toggled", (e) => syncMainMargin(e.detail));
+    window.addEventListener("sidechat:admin-changed", (e) => {
+      viewer.centralMode = Boolean(e.detail?.centralMode);
+      viewer.isAdmin = e.detail?.isAdmin !== false;
+      viewer.allowPublicUploads = Boolean(e.detail?.allowPublicUploads);
+      syncAdminPermissions();
+    });
     window.addEventListener("sidechat:theme-changed", (e) => {
       if (e.detail?.theme) applyStudioTheme(e.detail.theme, false);
     });
     window.addEventListener("sidechat:documents-changed", (e) => {
-      viewer.docs = e.detail.documents || [];
-      syncDocSelect(e.detail.latest?.doc_id || null);
+      const nextDocs = e.detail.documents || [];
+      const nextLatest = e.detail.latest?.doc_id || null;
+      const sameList =
+        nextDocs.length === viewer.docs.length &&
+        nextDocs.every((d, idx) => d.doc_id === viewer.docs[idx]?.doc_id);
+      if (sameList && !nextLatest && viewer.docId) return;
+      viewer.docs = nextDocs;
+      syncDocSelect(nextLatest);
     });
     window.addEventListener("sidechat:open-source", (e) => {
       e.preventDefault();
@@ -910,6 +996,8 @@
     el("docSelect").addEventListener("change", (e) => {
       viewer.docId = e.target.value || null;
       viewer.page = 1;
+      viewer.outlineLimit = 40;
+      viewer.tableLimit = 15;
       viewer.lastInspectedDocId = null;
       el("citeBanner").classList.add("hidden");
       el("searchResultsWrap").classList.add("hidden");
@@ -919,7 +1007,7 @@
 
     el("btnDelDoc").addEventListener("click", async () => {
       if (!viewer.docId) return;
-      const res = await fetch(`/api/documents/${viewer.docId}`, { method: "DELETE" });
+      const res = await studioFetch(`/api/documents/${viewer.docId}`, { method: "DELETE" });
       if (res.ok) {
         viewer.docId = null;
         viewer.lastInspectedDocId = null;
@@ -983,6 +1071,21 @@
     el("inpTableFilter").addEventListener("input", () => renderTables());
 
     el("inspectorPanel").addEventListener("click", (e) => {
+      if (e.target.id === "btnMoreOutline") {
+        viewer.outlineLimit += 60;
+        renderOutline();
+        return;
+      }
+      if (e.target.id === "btnMoreTables") {
+        viewer.tableLimit += 20;
+        renderTables();
+        return;
+      }
+      const dl = e.target.closest("[data-download-url]");
+      if (dl) {
+        studioDownload(dl.dataset.downloadUrl, dl.dataset.downloadName || "export.csv");
+        return;
+      }
       const jump = e.target.closest("[data-jump-page]");
       if (!jump) return;
       viewer.page = Number(jump.dataset.jumpPage) || 1;
@@ -1009,7 +1112,7 @@
 
     el("btnLoadSample").addEventListener("click", async () => {
       el("btnLoadSample").textContent = "Loading...";
-      const res = await fetch("/api/documents/load-sample", { method: "POST" });
+      const res = await studioFetch("/api/documents/load-sample", { method: "POST" });
       el("btnLoadSample").textContent = "Load Sample 24-Page PDF";
       if (res.ok) {
         const data = await res.json();
@@ -1058,7 +1161,7 @@
 
     applyStudioTheme(localStorage.getItem("sidechat_theme") === "dark" ? "dark" : "light", false);
     syncMainMargin({ open: true, side: "right", wide: false });
-    fetch("/api/documents")
+    studioFetch("/api/documents")
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.documents) && d.documents.length && !viewer.docs.length) {

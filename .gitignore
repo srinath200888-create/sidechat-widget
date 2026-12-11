@@ -25,6 +25,10 @@ data/
 *.sqlite
 *.sqlite3
 
+# Keep only the built-in sample PDF tracked; leave local/downloaded test books untracked
+sample_docs/*
+!sample_docs/Northstar_2026_Operations_Report.pdf
+
 # OS & editor files
 .DS_Store
 Thumbs.db

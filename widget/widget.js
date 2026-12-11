@@ -10,6 +10,8 @@
 
   const attrTheme = scriptTag?.getAttribute("data-theme");
   const savedTheme = localStorage.getItem("sidechat_theme");
+  const attrInstantData = scriptTag?.getAttribute("data-instant-data");
+  const savedInstantData = localStorage.getItem("sidechat_data_only");
 
   const cfg = {
     side: scriptTag?.getAttribute("data-side") === "left" ? "left" : "right",
@@ -20,8 +22,22 @@
     wide: false,
   };
 
+  const getClientId = () => {
+    let cid = localStorage.getItem("sidechat_client_id");
+    if (!cid) {
+      cid = (window.crypto?.randomUUID ? window.crypto.randomUUID() : `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+      localStorage.setItem("sidechat_client_id", cid);
+    }
+    return cid;
+  };
+
   const state = {
     view: "chat", // "chat" | "history" | "source" | "settings"
+    clientId: getClientId(),
+    adminKey: sessionStorage.getItem("sidechat_admin_key") || "",
+    centralMode: false,
+    isAdmin: true,
+    allowPublicUploads: false,
     documents: [],
     activeDocIds: new Set(),
     sessions: [],
@@ -32,6 +48,7 @@
     llm: null,
     lms: null,
     tablesFirst: false,
+    dataOnly: savedInstantData !== null ? savedInstantData === "true" : attrInstantData === "true",
     streaming: false,
     abortCtrl: null,
     clearToken: false,
@@ -354,23 +371,23 @@
     .msg-user {
       align-self: flex-end; max-width: 86%; padding: 9px 13px;
       border-radius: 14px 14px 4px 14px; background: var(--sc-user-bg); color: var(--sc-user-fg);
-      white-space: pre-wrap; word-break: break-word; font-size: 13.5px;
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font-size: 13.5px;
     }
-    .msg-bot-wrap { display: flex; flex-direction: column; gap: 6px; max-width: 96%; align-self: flex-start; }
+    .msg-bot-wrap { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 96%; min-width: 0; align-self: flex-start; }
     .msg-bot {
       padding: 10px 12px; border-radius: 14px 14px 14px 4px;
       background: var(--sc-bot-bg); color: var(--sc-text);
-      border: 1px solid var(--sc-border); word-break: break-word;
+      border: 1px solid var(--sc-border); min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word;
     }
     .msg-bot p { margin: 0 0 7px; }
     .msg-bot p:last-child { margin-bottom: 0; }
     .msg-bot ul, .msg-bot ol { margin: 4px 0 8px 18px; padding: 0; }
     .msg-bot li { margin-bottom: 3px; }
     .msg-bot h2, .msg-bot h3, .msg-bot h4, .msg-bot h5 { margin: 8px 0 4px; font-size: 13.5px; }
-    .msg-bot pre { background: #0b1120; color: #e2e8f0; padding: 9px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+    .msg-bot pre { background: #0b1120; color: #e2e8f0; padding: 9px; border-radius: 8px; overflow-x: auto; max-width: 100%; font-size: 12px; }
     .msg-bot code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; background: rgba(148,163,184,0.2); padding: 1px 4px; border-radius: 4px; }
     .msg-bot pre code { background: transparent; padding: 0; }
-    .tbl-wrap { overflow-x: auto; margin: 6px 0; }
+    .tbl-wrap { overflow-x: auto; max-width: 100%; min-width: 0; margin: 6px 0; }
     .msg-bot table { width: 100%; border-collapse: collapse; font-size: 12px; }
     .msg-bot th, .msg-bot td { border: 1px solid var(--sc-border); padding: 4px 7px; text-align: left; }
     .msg-bot th { background: var(--sc-surface-2); font-weight: 600; }
@@ -528,13 +545,28 @@
         <div id="settingsView" class="body hidden set-panel">
           <div class="src-nav">
             <strong>AI Connection &amp; Retrieval</strong>
-            <button id="btnCloseSet" class="pill-btn" type="button">Done</button>
+            <div class="row-flex">
+              <button id="btnLockAdmin" class="pill-btn hidden" type="button">Lock</button>
+              <button id="btnCloseSet" class="pill-btn" type="button">Done</button>
+            </div>
           </div>
-          <div class="mode-tabs">
-            <button class="mode-tab" data-mode="online" type="button">Online API</button>
-            <button class="mode-tab" data-mode="local" type="button">Local (LM Studio)</button>
-            <button class="mode-tab" data-mode="offline" type="button">Offline</button>
+
+          <div id="adminLockBox" class="hint hidden" style="display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--sc-border);border-radius:10px;background:var(--sc-surface);">
+            <strong>Central Server Mode</strong>
+            <span>Global AI keys and knowledge-base settings are protected. Instant Data chat &amp; history remain open to all visitors.</span>
+            <div class="row-flex" style="flex-wrap:nowrap;">
+              <input id="inpAdminKey" class="input" type="password" placeholder="Enter SIDECHAT_ADMIN_KEY" />
+              <button id="btnUnlockAdmin" class="pill-btn btn-primary" type="button">Unlock</button>
+            </div>
+            <div id="adminMsg" class="hint"></div>
           </div>
+
+          <div id="settingsBodyWrap" class="set-panel">
+            <div class="mode-tabs">
+              <button class="mode-tab" data-mode="online" type="button">Online API</button>
+              <button class="mode-tab" data-mode="local" type="button">Local (LM Studio)</button>
+              <button class="mode-tab" data-mode="offline" type="button">Instant Data</button>
+            </div>
 
           <div id="setFormArea">
             <div class="field">
@@ -579,12 +611,15 @@
             </div>
           </div>
           <div id="offlineNote" class="hint hidden">
-            Offline Mode searches your uploaded PDFs/docs directly with zero LLM or API key required.
+            Instant Data answers directly from your uploaded PDFs, tables, DOCX, and CSVs with zero external API latency.
+          </div>
           </div>
         </div>
 
         <div id="quickBar" class="quick-bar">
+          <button id="btnDataOnly" class="quick-chip ${state.dataOnly ? "on" : ""}" type="button" title="Answer instantly from document data &amp; tables (skips slow AI API)">Instant Data</button>
           <button id="btnTablesFirst" class="quick-chip" type="button" title="Prioritize extracted tables during retrieval">Tables 1st</button>
+          <button class="quick-chip" data-quick="Give me a complete overview across the whole book, every chapter/section, rows, columns, and key numbers combined." type="button" title="Synthesize across start, middle, end, chapters &amp; tables">Full Book</button>
           <button class="quick-chip" data-quick="Summarize the key points of these documents with citations." type="button">Summarize</button>
           <button class="quick-chip" data-quick="List the top 5 takeaways and action items with page references." type="button">Takeaways</button>
           <button class="quick-chip" data-quick="Extract and explain the most important numbers and tables." type="button">Tables</button>
@@ -617,8 +652,17 @@
     state.toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
   };
 
+  const clientHeaders = (extra = {}) => ({
+    "X-SideChat-Client": state.clientId,
+    ...(state.adminKey ? { "X-Admin-Key": state.adminKey } : {}),
+    ...extra,
+  });
+
   const api = async (path, opts = {}) => {
-    const res = await fetch(`${apiBase}${path}`, opts);
+    const res = await fetch(`${apiBase}${path}`, {
+      ...opts,
+      headers: clientHeaders(opts.headers || {}),
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || `Error ${res.status}`);
     return data;
@@ -663,32 +707,78 @@
     const mode = state.settings.active_mode;
     const model = state.settings.chat_model || state.llm.models?.[0] || "";
     const online = mode !== "offline" && state.llm.online && Boolean(model);
-    $("statusDot").className = `dot ${online ? "on" : ""}`;
-    $("launcherDot").className = `launcher-dot ${online ? "" : "off"}`;
+    $("statusDot").className = `dot ${online || mode === "offline" ? "on" : ""}`;
+    $("launcherDot").className = `launcher-dot ${online || mode === "offline" ? "" : "off"}`;
 
-    if (mode === "offline") $("statusText").textContent = "Offline Search";
+    if (mode === "offline") $("statusText").textContent = "Instant Data Mode";
     else if (online) $("statusText").textContent = `${state.settings.provider_preset} · ${model}`;
+    else if (state.centralMode && !state.isAdmin) $("statusText").textContent = "Data Chat Ready";
     else $("statusText").textContent = mode === "online" ? "Add API Key" : "LM Studio Setup";
   };
 
+  const canDeleteDoc = (d) => !state.centralMode || state.isAdmin || d.owner_id !== "public";
+
   const renderDocs = () => {
+    $("btnUploadTop").classList.toggle("hidden", state.centralMode && !state.isAdmin && !state.allowPublicUploads);
     const strip = $("docsStrip");
     if (!state.documents.length) {
-      strip.innerHTML = `<span style="font-size:11.5px;color:var(--sc-muted);">No docs attached — drop or upload a PDF</span>`;
+      strip.innerHTML = `<span style="font-size:11.5px;color:var(--sc-muted);">No docs attached — ${state.centralMode && !state.isAdmin ? "admin knowledge base empty" : "drop or upload a PDF"}</span>`;
       return;
     }
     strip.innerHTML = state.documents
       .map((d) => {
         const active = state.activeDocIds.has(d.doc_id);
         const tBadge = d.table_count ? ` · ${d.table_count}t` : "";
+        const delBtn = canDeleteDoc(d)
+          ? `<button class="doc-del" type="button" data-doc-del="${esc(d.doc_id)}" aria-label="Remove">×</button>`
+          : "";
         return `
           <span class="doc-chip ${active ? "active" : ""}" data-doc-toggle="${esc(d.doc_id)}" title="Click to toggle in chat">
             <span>${esc(d.filename)} (${d.total_pages}p${tBadge})</span>
-            <button class="doc-del" type="button" data-doc-del="${esc(d.doc_id)}" aria-label="Remove">×</button>
+            ${delBtn}
           </span>
         `;
       })
       .join("");
+  };
+
+  const renderBotInner = (m) => {
+    const cites = m.citations || [];
+    let displayContent = m.content || "";
+    let thinking = m.thinking || "";
+    if (!thinking && displayContent.includes("<think>")) {
+      const split = splitStreamingThinking(displayContent);
+      displayContent = split.content;
+      thinking = split.thinking;
+    }
+    const thinkHtml = thinking
+      ? `<details class="think-box"><summary>Reasoning</summary><div class="think-body">${esc(thinking)}</div></details>`
+      : "";
+    const srcRow = cites.length
+      ? `<div class="src-row">${cites
+          .map(
+            (c) =>
+              `<button class="src-pill" type="button" data-doc-id="${esc(c.doc_id)}" data-page="${c.page_number}" data-src="${c.source_num}">[${c.source_num}] ${esc(c.filename)} · ${esc(c.section_label)}</button>`
+          )
+          .join("")}</div>`
+      : "";
+    return `${thinkHtml}${renderMarkdown(displayContent, cites)}${srcRow}`;
+  };
+
+  let streamRaf = null;
+  const scheduleBotStreamPaint = (bot) => {
+    if (streamRaf) return;
+    streamRaf = window.requestAnimationFrame(() => {
+      streamRaf = null;
+      const el = $("activeBotMsg");
+      if (!el) {
+        renderChat();
+        return;
+      }
+      el.innerHTML = renderBotInner(bot);
+      const box = $("chatView");
+      box.scrollTop = box.scrollHeight;
+    });
   };
 
   const renderChat = () => {
@@ -716,33 +806,14 @@
     box.innerHTML = state.messages
       .map((m, idx) => {
         if (m.role === "user") return `<div class="msg-user">${esc(m.content)}</div>`;
-        const cites = m.citations || [];
-        let displayContent = m.content || "";
-        let thinking = m.thinking || "";
-        if (!thinking && displayContent.includes("<think>")) {
-          const split = splitStreamingThinking(displayContent);
-          displayContent = split.content;
-          thinking = split.thinking;
-        }
-        const thinkHtml = thinking
-          ? `<details class="think-box"><summary>Reasoning</summary><div class="think-body">${esc(thinking)}</div></details>`
+        const isStreamingLast = state.streaming && idx === state.messages.length - 1;
+        const actions = !isStreamingLast
+          ? `<div class="msg-actions">
+              <button class="msg-act-btn" type="button" data-copy-idx="${idx}">Copy</button>
+              <button class="msg-act-btn" type="button" data-retry-idx="${idx}">Retry</button>
+            </div>`
           : "";
-        const srcRow = cites.length
-          ? `<div class="src-row">${cites
-              .map(
-                (c) =>
-                  `<button class="src-pill" type="button" data-doc-id="${esc(c.doc_id)}" data-page="${c.page_number}" data-src="${c.source_num}">[${c.source_num}] ${esc(c.filename)} · ${esc(c.section_label)}</button>`
-              )
-              .join("")}</div>`
-          : "";
-        const actions =
-          !state.streaming || idx < state.messages.length - 1
-            ? `<div class="msg-actions">
-                <button class="msg-act-btn" type="button" data-copy-idx="${idx}">Copy</button>
-                <button class="msg-act-btn" type="button" data-retry-idx="${idx}">Retry</button>
-              </div>`
-            : "";
-        return `<div class="msg-bot-wrap"><div class="msg-bot">${thinkHtml}${renderMarkdown(displayContent, cites)}${srcRow}</div>${actions}</div>`;
+        return `<div class="msg-bot-wrap"><div ${isStreamingLast ? 'id="activeBotMsg"' : ""} class="msg-bot">${renderBotInner(m)}</div>${actions}</div>`;
       })
       .join("");
     box.scrollTop = box.scrollHeight;
@@ -793,6 +864,9 @@
 
   const loadHealth = async () => {
     const data = await api("/api/health");
+    state.centralMode = Boolean(data.central_mode);
+    state.isAdmin = data.is_admin !== false;
+    state.allowPublicUploads = Boolean(data.allow_public_uploads);
     state.settings = data.settings;
     state.presets = data.presets;
     state.llm = data.llm;
@@ -816,6 +890,11 @@
     renderStatus();
     renderDocs();
     renderChat();
+    emit("sidechat:admin-changed", {
+      centralMode: state.centralMode,
+      isAdmin: state.isAdmin,
+      allowPublicUploads: state.allowPublicUploads,
+    });
     emit("sidechat:documents-changed", { documents: state.documents });
     emit("sidechat:drawer-toggled", { open: cfg.open, side: cfg.side, wide: cfg.wide });
     emit("sidechat:theme-changed", { theme: cfg.theme });
@@ -823,6 +902,7 @@
 
   const uploadFiles = async (files) => {
     for (const file of Array.from(files || [])) {
+      showToast(`Uploading & indexing ${file.name}...`);
       const form = new FormData();
       form.append("file", file);
       try {
@@ -889,13 +969,14 @@
     try {
       const res = await fetch(`${apiBase}/api/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: clientHeaders({ "Content-Type": "application/json" }),
         signal: state.abortCtrl.signal,
         body: JSON.stringify({
           message: text,
           session_id: state.sessionId,
           doc_ids: Array.from(state.activeDocIds),
           tables_first: state.tablesFirst,
+          data_only: state.dataOnly,
         }),
       });
       if (!res.ok) throw new Error(`Chat failed (${res.status})`);
@@ -919,7 +1000,7 @@
           renderChat();
         } else if (ev === "token") {
           bot.content += p.text || "";
-          renderChat();
+          scheduleBotStreamPaint(bot);
         } else if (ev === "done" && p.message) {
           bot.content = p.message.content;
           bot.thinking = p.message.thinking || "";
@@ -953,6 +1034,12 @@
   // ─── Settings View Logic ──────────────────────────────────────────────────
   let setMode = "online";
   const renderSettingsForm = (mode) => {
+    const locked = state.centralMode && !state.isAdmin;
+    $("adminLockBox").classList.toggle("hidden", !locked);
+    $("settingsBodyWrap").classList.toggle("hidden", locked);
+    $("btnLockAdmin").classList.toggle("hidden", !(state.centralMode && state.isAdmin));
+    if (locked) return;
+
     setMode = mode;
     shadow.querySelectorAll(".mode-tab").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
     $("setFormArea").classList.toggle("hidden", mode === "offline");
@@ -1033,24 +1120,33 @@
       showView("chat");
       return;
     }
-    await refreshSessions();
     state.editingSessionId = null;
     showView("history");
     renderHistory();
+    await refreshSessions();
   });
   $("btnBackHist").addEventListener("click", () => showView("chat"));
 
-  $("btnExportChat").addEventListener("click", () => {
+  $("btnExportChat").addEventListener("click", async () => {
     if (!state.sessionId || !state.messages.length) {
       showToast("Send a message first before exporting.", true);
       return;
     }
-    const a = document.createElement("a");
-    a.href = `${apiBase}/api/sessions/${state.sessionId}/export`;
-    a.download = `sidechat-${state.sessionId}.md`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    try {
+      const res = await fetch(`${apiBase}/api/sessions/${state.sessionId}/export`, { headers: clientHeaders() });
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sidechat-${state.sessionId}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err.message || "Export failed", true);
+    }
   });
 
   $("historyList").addEventListener("keydown", (e) => {
@@ -1118,6 +1214,31 @@
   $("btnStatus").addEventListener("click", () => {
     renderSettingsForm(state.settings?.active_mode || "online");
     showView("settings");
+  });
+  $("btnUnlockAdmin").addEventListener("click", async () => {
+    const k = ($("inpAdminKey").value || "").trim();
+    if (!k) { $("adminMsg").textContent = "Enter your admin key."; return; }
+    state.adminKey = k;
+    try {
+      await api("/api/admin/verify", { method: "POST" });
+      sessionStorage.setItem("sidechat_admin_key", k);
+      $("inpAdminKey").value = "";
+      $("adminMsg").textContent = "";
+      await loadHealth();
+      renderSettingsForm(state.settings?.active_mode || "online");
+      showToast("Admin unlocked");
+    } catch (err) {
+      state.adminKey = "";
+      sessionStorage.removeItem("sidechat_admin_key");
+      $("adminMsg").textContent = err.message || "Invalid admin key";
+    }
+  });
+  $("btnLockAdmin").addEventListener("click", async () => {
+    state.adminKey = "";
+    sessionStorage.removeItem("sidechat_admin_key");
+    await loadHealth();
+    renderSettingsForm(state.settings?.active_mode || "online");
+    showToast("Admin locked");
   });
   $("btnCloseSet").addEventListener("click", () => showView("chat"));
   $("btnBackChat").addEventListener("click", () => showView("chat"));
@@ -1188,6 +1309,25 @@
       }
       openSource(docId, page, snip);
     }
+  });
+
+  const syncDataOnlyUI = () => {
+    $("btnDataOnly").classList.toggle("on", state.dataOnly);
+    $("inpPrompt").placeholder = state.dataOnly
+      ? "Ask your docs (Instant Data — no API wait)..."
+      : "Ask about your PDFs or docs...";
+  };
+  syncDataOnlyUI();
+
+  $("btnDataOnly").addEventListener("click", () => {
+    state.dataOnly = !state.dataOnly;
+    localStorage.setItem("sidechat_data_only", state.dataOnly ? "true" : "false");
+    syncDataOnlyUI();
+    showToast(
+      state.dataOnly
+        ? "Instant Data ON — replying directly from document data & tables."
+        : "AI Model Mode ON — using configured API / LM Studio."
+    );
   });
 
   $("btnTablesFirst").addEventListener("click", () => {

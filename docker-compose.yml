@@ -1,7 +1,26 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: sidechat-postgres
+    environment:
+      POSTGRES_DB: sidechat
+      POSTGRES_USER: sidechat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sidechat_change_me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sidechat -d sidechat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   sidechat:
     build: .
     container_name: sidechat-studio
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "${SIDECHAT_PORT:-8000}:8000"
     volumes:
@@ -9,12 +28,20 @@ services:
     environment:
       - SIDECHAT_HOST=0.0.0.0
       - SIDECHAT_PORT=8000
+      - SIDECHAT_WORKERS=${SIDECHAT_WORKERS:-4}
       - SIDECHAT_DATA_DIR=/app/data
-      - SIDECHAT_MODE=${SIDECHAT_MODE:-online}
+      - SIDECHAT_DATABASE_URL=${SIDECHAT_DATABASE_URL:-postgresql://sidechat:${POSTGRES_PASSWORD:-sidechat_change_me}@db:5432/sidechat}
+      - SIDECHAT_ADMIN_KEY=${SIDECHAT_ADMIN_KEY:-}
+      - SIDECHAT_ALLOW_PUBLIC_UPLOADS=${SIDECHAT_ALLOW_PUBLIC_UPLOADS:-false}
+      - SIDECHAT_RATE_LIMIT_RPM=${SIDECHAT_RATE_LIMIT_RPM:-120}
+      - SIDECHAT_MODE=${SIDECHAT_MODE:-offline}
       - SIDECHAT_PROVIDER=${SIDECHAT_PROVIDER:-gemini}
       - SIDECHAT_BASE_URL=${SIDECHAT_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
       - SIDECHAT_API_KEY=${SIDECHAT_API_KEY:-}
       - SIDECHAT_MODEL=${SIDECHAT_MODEL:-gemini-2.5-flash}
-      - SIDECHAT_MAX_UPLOAD_MB=${SIDECHAT_MAX_UPLOAD_MB:-50}
+      - SIDECHAT_MAX_UPLOAD_MB=${SIDECHAT_MAX_UPLOAD_MB:-250}
       - SIDECHAT_CORS_ORIGINS=${SIDECHAT_CORS_ORIGINS:-*}
     restart: unless-stopped
+
+volumes:
+  pgdata:
